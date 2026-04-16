@@ -3,7 +3,7 @@ import Login from './';
 import renderWithProvider from '../../../util/test/renderWithProvider';
 import { fireEvent, act } from '@testing-library/react-native';
 import { LoginViewSelectors } from '../../../../e2e/selectors/wallet/LoginView.selectors';
-import { InteractionManager, BackHandler, Alert } from 'react-native';
+import { InteractionManager, BackHandler, Alert, Image } from 'react-native';
 import Routes from '../../../constants/navigation/Routes';
 import { Authentication } from '../../../core';
 import { strings } from '../../../../locales/i18n';
@@ -25,6 +25,7 @@ import {
   TRUE,
 } from '../../../constants/storage';
 import { useMetrics } from '../../hooks/useMetrics';
+import FOX_LOGO from '../../../images/branding/fox.png';
 
 const mockNavigate = jest.fn();
 const mockReplace = jest.fn();
@@ -1264,6 +1265,68 @@ describe('Login', () => {
       expect(mockGoBack).toHaveBeenCalled();
       expect(Authentication.lockApp).not.toHaveBeenCalled();
       expect(result).toBe(false);
+    });
+  });
+
+  describe('Lottie animation removal regression', () => {
+    it('does not render a LottieView component', () => {
+      const { toJSON } = renderWithProvider(<Login />);
+      const tree = JSON.stringify(toJSON());
+      expect(tree).not.toContain('LottieView');
+      expect(tree).not.toContain('lottie');
+    });
+
+    it('renders a static Image with the fox logo instead of Lottie animation', () => {
+      const { UNSAFE_getAllByType } = renderWithProvider(<Login />);
+      const images = UNSAFE_getAllByType(Image);
+      const foxImage = images.find(
+        (img) => img.props.source === FOX_LOGO,
+      );
+      expect(foxImage).toBeDefined();
+      expect(foxImage?.props.resizeMethod).toBe('auto');
+    });
+
+    it('does not reference Lottie animation source files', () => {
+      const { toJSON } = renderWithProvider(<Login />);
+      const tree = JSON.stringify(toJSON());
+      expect(tree).not.toContain('Concealing_Fox');
+      expect(tree).not.toContain('Searching_Fox');
+    });
+
+    it('renders all core login UI elements', () => {
+      const { getByTestId } = renderWithProvider(<Login />);
+      expect(getByTestId(LoginViewSelectors.CONTAINER)).toBeTruthy();
+      expect(getByTestId(LoginViewSelectors.TITLE_ID)).toBeTruthy();
+      expect(getByTestId(LoginViewSelectors.PASSWORD_INPUT)).toBeTruthy();
+      expect(getByTestId(LoginViewSelectors.LOGIN_BUTTON_ID)).toBeTruthy();
+      expect(getByTestId(LoginViewSelectors.RESET_WALLET)).toBeTruthy();
+    });
+
+    it('login screen still functions correctly after Lottie removal', async () => {
+      (StorageWrapper.getItem as jest.Mock).mockImplementation((key) => {
+        if (key === OPTIN_META_METRICS_UI_SEEN) return Promise.resolve('true');
+        return Promise.resolve(null);
+      });
+
+      const { getByTestId } = renderWithProvider(<Login />);
+      const passwordInput = getByTestId(LoginViewSelectors.PASSWORD_INPUT);
+      const loginButton = getByTestId(LoginViewSelectors.LOGIN_BUTTON_ID);
+
+      // Verify password input accepts text
+      await act(async () => {
+        fireEvent.changeText(passwordInput, 'test-password123');
+      });
+
+      // Verify login button can be pressed and triggers navigation
+      await act(async () => {
+        fireEvent.press(loginButton);
+      });
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockReplace).toHaveBeenCalledWith(Routes.ONBOARDING.HOME_NAV);
     });
   });
 });
